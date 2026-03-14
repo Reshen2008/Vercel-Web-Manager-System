@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Business Portal | Inventory Manager</title>
+    <link rel="icon" type="image/jpeg" href="assets/img/Logo_Top.png">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+    const session = JSON.parse(localStorage.getItem('user_session'));
+
+    // Session එක නැත්නම් හෝ Role එක client නෙවෙයි නම් (Admin ටත් මේකට එන්න ඕනේ නම් 'master' ඇතුළත් කරන්න)
+    if (!session || (session.role !== 'client' && session.role !== 'master')) {
+        window.location.href = 'index.html';
+    }
+</script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background: #020617; 
+            color: white; 
+            background-image: radial-gradient(circle at top right, rgba(16, 185, 129, 0.05), transparent),
+                              radial-gradient(circle at bottom left, rgba(16, 185, 129, 0.02), transparent);
+        }
+
+        .glass { 
+            background: rgba(15, 23, 42, 0.6); 
+            backdrop-filter: blur(12px); 
+            border: 1px solid rgba(16, 185, 129, 0.1); 
+        }
+
+        .product-card { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .product-card:hover { 
+            border-color: rgba(16, 185, 129, 0.4); 
+            transform: translateY(-5px);
+            box-shadow: 0 10px 20px -5px rgba(16, 185, 129, 0.1);
+        }
+
+#notification { 
+    transition: all 0.5s cubic-bezier(0.68, -0.55, 0.265, 1.55); 
+    transform: translate(-50%, -100px); 
+    opacity: 0; 
+    left: 50%;
+    width: auto;
+    min-width: 280px;
+}
+
+#notification.show { 
+    transform: translate(-50%, 30px); 
+    opacity: 1; 
+}
+
+/* Mobile වලදී width එක පොඩ්ඩක් වැඩි කරන්න */
+@media (max-width: 640px) {
+    #notification { 
+        width: 90%; 
+        min-width: unset;
+    }
+}
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-thumb { background: #10b981; border-radius: 10px; }
+
+        #preview-container { display: none; }
+
+        /* Payment Lock Styles */
+        #payment-lock-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 100;
+            background: rgba(2, 6, 23, 0.85);
+            backdrop-filter: blur(20px);
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        #payment-alert-banner {
+            display: none;
+            background: linear-gradient(to right, #ef4444, #f59e0b);
+            color: white;
+            text-align: center;
+            padding: 10px;
+            font-size: 13px;
+            font-weight: bold;
+            border-radius: 0 0 15px 15px;
+            margin-bottom: 20px;
+        }
+
+        .stat-card {
+            background: linear-gradient(145deg, rgba(15, 23, 42, 0.8), rgba(2, 6, 23, 0.8));
+        }
+        .stat-card {
+    position: relative;
+    overflow: hidden;
+}
+
+/* කාඩ් එක ඇතුළේ තියෙන ලස්සන background shapes */
+.stat-card::after {
+    content: "";
+    position: absolute;
+    width: 150px;
+    height: 150px;
+    top: -50px;
+    right: -50px;
+    background: radial-gradient(circle, currentColor 0%, transparent 70%);
+    opacity: 0.1;
+    filter: blur(20px);
+    z-index: 0;
+}
+    </style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+
+    <div id="payment-lock-overlay">
+        <div class="glass p-8 rounded-[2.5rem] border-red-500/30 max-w-md text-center shadow-2xl shadow-red-500/10">
+            <div class="bg-red-500/20 w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-6">
+                <i class="fas fa-lock text-3xl text-red-500"></i>
+            </div>
+            <h2 class="text-2xl font-black mb-2 text-white">ACCESS SUSPENDED</h2>
+            <p id="lock-msg" class="text-slate-400 text-sm leading-relaxed mb-6"></p>
+            <div class="bg-slate-950/50 p-4 rounded-2xl border border-slate-800 text-xs text-slate-500 mb-6">
+                Please contact our support team or pay your invoice to unlock your dashboard.
+            </div>
+            <button onclick="logout()" class="w-full bg-slate-800 hover:bg-slate-700 text-white font-bold py-3 rounded-xl transition">
+                Logout from Portal
+            </button>
+        </div>
+    </div>
+
+<div id="notification" class="fixed top-0 z-50 flex items-center p-4 rounded-2xl bg-slate-900/90 backdrop-blur-xl border border-emerald-500/30 text-emerald-400 shadow-[0_20px_50px_rgba(16,185,129,0.2)]">
+    <div class="bg-emerald-500/20 p-2 rounded-xl mr-3 flex-shrink-0">
+        <i class="fas fa-check-circle text-lg"></i>
+    </div>
+    <div id="notify-msg" class="text-sm font-bold tracking-tight pr-2"></div>
+</div>
+
+    <div class="max-w-6xl mx-auto">
+        <div id="payment-alert-banner">
+            <i class="fas fa-exclamation-triangle mr-2"></i> 
+            Attention: Your subscription expires soon. Please renew to keep your service active.
+        </div>
+
+        <nav class="flex justify-between items-center mb-6 pb-6 border-b border-emerald-500/10">
+            <div>
+                <h1 id="biz_title" class="text-2xl md:text-3xl font-bold bg-gradient-to-r from-emerald-400 to-teal-200 bg-clip-text text-transparent">Loading...</h1>
+                <p class="text-slate-500 text-[10px] uppercase tracking-[0.2em] mt-1 font-bold">Vercel Web Manager • Portal</p>
+            </div>
+            <button onclick="logout()" class="group flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-red-500/50 hover:bg-red-500/10 transition-all duration-300">
+                <span class="text-xs font-bold text-slate-400 group-hover:text-red-500 transition">Logout</span>
+                <i class="fas fa-sign-out-alt text-slate-400 group-hover:text-red-500 transition"></i>
+            </button>
+        </nav>
+
+<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-10">
+    <div class="stat-card glass p-6 rounded-3xl border border-emerald-500/10 text-emerald-400">
+        <div class="flex items-center justify-between relative z-10">
+            <div class="flex items-center gap-4">
+                <div class="bg-emerald-500/10 p-3 rounded-2xl">
+                    <i class="fas fa-boxes text-xl"></i>
+                </div>
+                <div>
+                    <p class="text-slate-500 text-[10px] uppercase font-bold tracking-wider">Total Products</p>
+                    <h3 id="stat_total_products" class="text-2xl font-black text-white">0</h3>
+                </div>
+            </div>
+            <div class="text-emerald-500/40 text-xs flex flex-col items-center">
+                <i class="fas fa-arrow-trend-up text-lg"></i>
+                <span class="text-[8px] font-bold">GROWTH</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="stat-card glass p-6 rounded-3xl border border-blue-500/10 text-blue-400">
+        <div class="flex items-center justify-between relative z-10">
+            <div class="flex items-center gap-4">
+                <div class="bg-blue-500/10 p-3 rounded-2xl">
+                    <i class="fas fa-eye text-xl"></i>
+                </div>
+                <div>
+                    <p class="text-slate-500 text-[10px] uppercase font-bold tracking-wider">Store Views</p>
+                    <h3 id="stat_store_views" class="text-2xl font-black text-white">0</h3>
+                </div>
+            </div>
+            <div class="text-blue-500/40 text-xs flex flex-col items-center">
+                <i class="fas fa-chart-line text-lg"></i>
+                <span class="text-[8px] font-bold">LIVE</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="stat-card glass p-6 rounded-3xl border border-purple-500/10 text-purple-400">
+        <div class="flex items-center gap-4 relative z-10">
+            <div class="bg-purple-500/10 p-3 rounded-2xl">
+                <i class="fas fa-globe text-xl"></i>
+            </div>
+            <div class="flex-1">
+                <p class="text-slate-500 text-[10px] uppercase font-bold tracking-wider mb-1">My Website Link</p>
+                <button onclick="copyWebsiteLink()" class="w-full bg-slate-950 border border-slate-800 hover:border-purple-500/50 py-2 rounded-xl text-[11px] font-bold transition flex items-center justify-center gap-2 text-white">
+                    Copy Link <i class="fas fa-copy text-[9px]"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+    <div class="stat-card glass p-6 rounded-3xl border border-amber-500/10 text-amber-400">
+    <div class="flex items-center justify-between relative z-10">
+        <div class="flex items-center gap-4">
+            <div class="bg-amber-500/10 p-3 rounded-2xl">
+                <i class="fas fa-calendar-alt text-xl"></i>
+            </div>
+            <div>
+                <p class="text-slate-500 text-[10px] uppercase font-bold tracking-wider">Subscription Status</p>
+                <h3 id="stat_sub_plan" class="text-[12px] font-black text-white uppercase mb-1">Checking...</h3>
+                <div class="flex items-center gap-2">
+                    <span class="text-[9px] text-slate-400 font-bold italic">Next Pay:</span>
+                    <span id="stat_next_payment" class="text-[11px] font-bold text-amber-500">--/--/--</span>
+                </div>
+            </div>
+        </div>
+        <div class="text-amber-500/40 text-xs flex flex-col items-center">
+            <i class="fas fa-shield-halved text-lg"></i>
+            <span class="text-[8px] font-bold uppercase">Active</span>
+        </div>
+    </div>
+</div>
+</div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-8">
+            <div class="lg:col-span-1">
+                <div class="glass p-6 rounded-[2rem] sticky top-8 border-emerald-500/20 shadow-xl shadow-emerald-500/5">
+                    <h2 class="text-lg font-bold mb-6 flex items-center gap-3 text-emerald-400">
+                        <div class="bg-emerald-500/10 p-2 rounded-lg"><i class="fas fa-plus-circle text-sm"></i></div>
+                        New Product
+                    </h2>
+                    <div class="space-y-4">
+                        <div>
+                            <label class="text-[10px] uppercase font-bold text-slate-500 ml-2">Product Name</label>
+                            <input id="p_name" type="text" placeholder="Ex: Premium Gift Box" class="w-full mt-1 bg-slate-950 border border-slate-800 p-3 rounded-xl focus:border-emerald-500 outline-none text-sm transition-colors">
+                        </div>
+                        <div>
+                            <label class="text-[10px] uppercase font-bold text-slate-500 ml-2">Price (Rs.)</label>
+                            <input id="p_price" type="number" placeholder="0.00" class="w-full mt-1 bg-slate-950 border border-slate-800 p-3 rounded-xl focus:border-emerald-500 outline-none text-sm transition-colors">
+                        </div>
+                        
+                        <div class="space-y-2">
+                            <label class="text-[10px] uppercase font-bold text-slate-500 ml-2">Product Image</label>
+                            
+                            <div id="upload-box" class="relative">
+                                <input type="file" id="p_file" accept="image/*" class="hidden" onchange="updateFileLabel()">
+                                <label for="p_file" class="flex items-center justify-center gap-2 w-full bg-slate-900 border border-dashed border-slate-700 p-3 rounded-xl cursor-pointer hover:border-emerald-500/50 transition text-xs text-slate-400">
+                                    <i class="fas fa-cloud-upload-alt"></i>
+                                    <span id="file-label">Upload from Gallery</span>
+                                </label>
+                            </div>
+
+                            <div id="preview-container" class="relative w-full h-32 bg-slate-950 rounded-xl border border-emerald-500/30 overflow-hidden group">
+                                <img id="image-preview" src="" class="w-full h-full object-cover">
+                                <button onclick="clearPreview()" class="absolute top-2 right-2 bg-red-500 text-white w-6 h-6 rounded-full flex items-center justify-center text-[10px] shadow-lg hover:bg-red-600 transition active:scale-90">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
+
+                            <div class="text-center text-[9px] text-slate-600 font-bold uppercase">OR</div>
+
+                            <input id="p_img" type="text" placeholder="Paste Image URL" class="w-full bg-slate-950 border border-slate-800 p-3 rounded-xl focus:border-emerald-500 outline-none text-sm transition-colors text-slate-400">
+                        </div>
+
+                        <button id="add-btn" onclick="addProduct()" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-4 rounded-xl transition-all duration-300 shadow-lg shadow-emerald-500/20 mt-4 active:scale-95 disabled:opacity-50">
+                            Post Product
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-3">
+                <div class="flex justify-between items-center mb-8 bg-slate-900/40 p-4 rounded-2xl border border-slate-800">
+                    <div class="flex items-center gap-3">
+                        <div class="h-2 w-2 bg-emerald-500 rounded-full animate-pulse"></div>
+                        <h2 class="text-xl font-bold tracking-tight">Active Inventory</h2>
+                    </div>
+                    <span id="p_count" class="text-xs bg-emerald-500/10 text-emerald-400 px-4 py-1.5 rounded-full border border-emerald-500/20 font-bold">0 Items</span>
+                </div>
+<div class="mb-6 relative group">
+    <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none z-10">
+        <i class="fas fa-search text-slate-400 group-focus-within:text-emerald-400 text-base transition-colors"></i>
+    </div>
+    <input type="text" id="p_search" onkeyup="filterProducts()" 
+           placeholder="Search by product name or price" 
+           class="w-full bg-slate-950/80 border border-slate-800 p-4 pl-12 rounded-[1.5rem] focus:border-emerald-500/50 outline-none text-sm transition-all backdrop-blur-md text-white placeholder:text-slate-600 shadow-inner">
+</div>
+                
+                <div id="product_grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+                    <div class="animate-pulse bg-slate-900/50 h-64 rounded-[2rem] border border-slate-800"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/supabase-config.js"></script>
+    <script>
+        let currentUser = null;
+
+        window.onload = () => {
+            const session = JSON.parse(localStorage.getItem('user_session'));
+            if (!session) {
+                window.location.href = 'index.html';
+                return;
+            }
+            currentUser = session;
+            document.getElementById('biz_title').innerText = session.name;
+            checkPaymentStatus(); 
+            loadProducts();
+            initAnalytics();
+        };
+
+        // Dashboard එක load වෙනකොට Database එකෙන් views count එක ගන්න
+        async function initAnalytics() {
+            try {
+                const { data, error } = await _supabase
+                    .from('profiles')
+                    .select('views')
+                    .eq('id', currentUser.id)
+                    .single();
+
+                if (data) {
+                    document.getElementById('stat_store_views').innerText = (data.views || 0).toLocaleString();
+                }
+            } catch (err) {
+                console.error("Error fetching views:", err);
+            }
+        }
+function copyWebsiteLink() {
+    const websiteUrl = "https://minibee-lk.vercel.app/";
+    
+    navigator.clipboard.writeText(websiteUrl).then(() => {
+        showNotify("Website link copied to clipboard!");
+    }).catch(err => {
+        console.error("Failed to copy: ", err);
+    });
+}
+
+function filterProducts() {
+    const searchTerm = document.getElementById('p_search').value.toLowerCase();
+    const productCards = document.querySelectorAll('#product_grid > div:not(.col-span-full)');
+
+    productCards.forEach(card => {
+        const name = card.querySelector('h3').innerText.toLowerCase();
+        const price = card.querySelector('.text-emerald-400').innerText.toLowerCase();
+        
+        // නම හෝ මිල යන දෙකෙන් ඕනෑම එකකට ගැලපේ නම් පෙන්වන්න
+        if (name.includes(searchTerm) || price.includes(searchTerm)) {
+            card.style.display = "block";
+        } else {
+            card.style.display = "none";
+        }
+    });
+
+    // කිසිම Item එකක් නැත්නම් "Empty" මැසේජ් එක පෙන්නන්න (Optional)
+    const visibleCards = Array.from(productCards).filter(c => c.style.display !== "none");
+    const grid = document.getElementById('product_grid');
+    
+    // දැනටමත් "Empty" මැසේජ් එකක් ඇත්නම් ඒක අයින් කරලා අවශ්‍ය නම් විතරක් ආයෙ දාන්න
+    const existingMsg = grid.querySelector('.search-empty-msg');
+    if (visibleCards.length === 0 && searchTerm !== "") {
+        if (!existingMsg) {
+            const msg = document.createElement('div');
+            msg.className = "search-empty-msg col-span-full text-center py-10 text-slate-500";
+            msg.innerHTML = `<i class="fas fa-search-minus mb-2 text-2xl"></i><p>No matches found for "${searchTerm}"</p>`;
+            grid.appendChild(msg);
+        }
+    } else if (existingMsg) {
+        existingMsg.remove();
+    }
+}
+
+async function checkPaymentStatus() {
+    try {
+        const { data, error } = await _supabase
+            .from('profiles') 
+            .select('expiry_date, plan_type') // plan_type එකත් මෙතනට ගත්තා
+            .eq('id', currentUser.id)
+            .single();
+
+        if (error || !data.expiry_date) return;
+
+        // UI එකට Data දාන කොටස
+        const subPlanEl = document.getElementById('stat_sub_plan');
+        const nextPayEl = document.getElementById('stat_next_payment');
+        
+        const expireDate = new Date(data.expiry_date);
+        const formattedDate = expireDate.toLocaleDateString('en-GB').replace(/\//g, '/'); // 2026.04.12 format එකට
+
+        // Plan එක පෙන්නන්න (Client Monthly / Client Yearly)
+        subPlanEl.innerText = `Client ${data.plan_type || 'Starter'}`;
+        nextPayEl.innerText = formattedDate;
+
+        // ඉතුරු ටික ඔයාගේ පරණ logic එකමයි (Lock වෙන එක සහ Banner එක)
+        const today = new Date();
+        const timeDiff = expireDate.getTime() - today.getTime();
+        const daysDiff = Math.ceil(timeDiff / (1000 * 3600 * 24));
+
+        const lockOverlay = document.getElementById('payment-lock-overlay');
+        const alertBanner = document.getElementById('payment-alert-banner');
+        const lockMsg = document.getElementById('lock-msg');
+
+        if (daysDiff <= 0) {
+            lockOverlay.style.display = 'flex';
+            lockMsg.innerText = `Access Denied! Your management portal has expired on ${formattedDate}.`;
+        } else if (daysDiff <= 3) {
+            alertBanner.style.display = 'block';
+            alertBanner.innerHTML = `<i class="fas fa-clock mr-2"></i> දැනුම්දීමයි! ඔබේ දායකත්වය දින ${daysDiff} කින් කල් ඉකුත් වේ.`;
+        }
+    } catch (err) {
+        console.error("Payment check failed", err);
+    }
+}
+
+        function updateFileLabel() {
+            const file = document.getElementById('p_file').files[0];
+            const previewContainer = document.getElementById('preview-container');
+            const uploadBox = document.getElementById('upload-box');
+            const previewImg = document.getElementById('image-preview');
+
+            if (file) {
+                document.getElementById('file-label').innerText = file.name;
+                document.getElementById('p_img').value = ''; 
+                
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    previewImg.src = e.target.result;
+                    uploadBox.style.display = 'none';
+                    previewContainer.style.display = 'block';
+                }
+                reader.readAsDataURL(file);
+            }
+        }
+
+        function clearPreview() {
+            document.getElementById('p_file').value = '';
+            document.getElementById('file-label').innerText = 'Upload from Gallery';
+            document.getElementById('preview-container').style.display = 'none';
+            document.getElementById('upload-box').style.display = 'block';
+            document.getElementById('image-preview').src = '';
+        }
+
+        function showNotify(msg) {
+            const toast = document.getElementById('notification');
+            document.getElementById('notify-msg').innerText = msg;
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 3000);
+        }
+
+        async function addProduct() {
+            const name = document.getElementById('p_name').value;
+            const price = document.getElementById('p_price').value;
+            const urlInput = document.getElementById('p_img').value;
+            const fileInput = document.getElementById('p_file').files[0];
+            const btn = document.getElementById('add-btn');
+
+            if(!name || !price) return showNotify("Please fill required fields!");
+
+            btn.disabled = true;
+            btn.innerText = "Processing...";
+
+            let finalImageUrl = urlInput;
+
+            if (fileInput) {
+                const fileName = `${Date.now()}_${fileInput.name}`;
+                const { data: uploadData, error: uploadError } = await _supabase.storage
+                    .from('product-images')
+                    .upload(fileName, fileInput);
+
+                if (uploadError) {
+                    alert("Upload Error: " + uploadError.message);
+                    btn.disabled = false;
+                    btn.innerText = "Post Product";
+                    return;
+                }
+
+                const { data: publicUrlData } = _supabase.storage
+                    .from('product-images')
+                    .getPublicUrl(fileName);
+                
+                finalImageUrl = publicUrlData.publicUrl;
+            }
+
+            const { error } = await _supabase
+                .from('products')
+                .insert([{ 
+                    name: name, 
+                    price: price, 
+                    image_url: finalImageUrl, 
+                    business_id: currentUser.id 
+                }]);
+
+            if (error) {
+                alert(error.message);
+            } else {
+                showNotify("Success! Product added.");
+                document.getElementById('p_name').value = '';
+                document.getElementById('p_price').value = '';
+                document.getElementById('p_img').value = '';
+                clearPreview();
+                loadProducts();
+            }
+            
+            btn.disabled = false;
+            btn.innerText = "Post Product";
+        }
+
+        async function loadProducts() {
+            const { data, error } = await _supabase
+                .from('products')
+                .select('*')
+                .eq('business_id', currentUser.id)
+                .order('created_at', { ascending: false });
+
+            const grid = document.getElementById('product_grid');
+            const countEl = document.getElementById('p_count');
+            const statTotalEl = document.getElementById('stat_total_products');
+            
+            if (error) return;
+
+            grid.innerHTML = '';
+            countEl.innerText = `${data.length} Items`;
+            statTotalEl.innerText = data.length;
+
+            if(data.length === 0) {
+                grid.innerHTML = `<div class="col-span-full text-center py-20 bg-slate-900/20 rounded-[3rem] border-2 border-dashed border-slate-800"><p class="text-slate-500 font-medium">Empty Inventory</p></div>`;
+                return;
+            }
+
+            data.forEach(p => {
+                grid.innerHTML += `
+                    <div class="glass p-5 rounded-[2rem] border border-slate-800 product-card relative group">
+                        <div class="h-40 bg-slate-950 rounded-2xl mb-4 overflow-hidden flex items-center justify-center border border-slate-800/50">
+                            ${p.image_url ? 
+                                `<img src="${p.image_url}" class="w-full h-full object-cover group-hover:scale-110 transition duration-500">` : 
+                                `<i class="fas fa-image text-slate-800 text-4xl"></i>`
+                            }
+                        </div>
+                        <div class="px-1">
+                            <h3 class="font-bold text-slate-200 mb-2 truncate">${p.name}</h3>
+                            <div class="flex justify-between items-center">
+                                <span class="text-emerald-400 font-black">Rs. ${parseFloat(p.price).toLocaleString()}</span>
+                                <button onclick="deleteProduct('${p.id}')" class="bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-white transition-all duration-300 p-2.5 rounded-xl active:scale-90">
+                                    <i class="fas fa-trash-alt text-xs"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+        }
+
+        async function deleteProduct(id) {
+            if(confirm("Are you sure?")) {
+                const { error } = await _supabase.from('products').delete().eq('id', id);
+                if (error) alert(error.message);
+                else { showNotify("Product removed!"); loadProducts(); }
+            }
+        }
+
+        function logout() {
+            localStorage.removeItem('user_session');
+            window.location.href = 'index.html';
+        }
+    </script>
+</body>
+</html>
